@@ -63,6 +63,11 @@ All data is sample data: fictional borrower, fictional lender.
   mid-call, so longer calls survive; context-window compression
   (sliding window) keeps long calls inside the context limit.
 - A mute button (sends audioStreamEnd, stops mic forwarding).
+- Call-end rules: a "When to end the call" section in the Safety
+  Checks (done / he ends it / wrong person / two silences / abuse
+  or stop-calling / hard cap), backed by an `end_call` tool — when
+  Leda ends the call, the page waits for her goodbye to finish
+  playing, closes the session itself, and builds the summary.
 
 ## Tested
 - Model names and the Leda voice verified against Google's docs and

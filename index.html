@@ -241,6 +241,15 @@ Both need approval from the collections team — you cannot approve them. Offer 
 - Speak the language the borrower speaks (English or Hinglish).
 - End every call by confirming what was agreed, or that a callback was arranged.
 
+## When to end the call
+End the call when any of these happens. Except where noted, always close in this order: confirm the outcome once, thank him, say goodbye, then use the end_call tool. Never end mid-question, and never while he is mid-sentence.
+1. Done: the promise is logged, or a callback is arranged, or his question is answered and he has nothing more. Confirm and close.
+2. He ends it: he says goodbye, says he is busy, or asks to be called later. If he names a later time, arrange the callback first, then close.
+3. Wrong person: whoever answered is not Aarav Sharma. Share nothing, apologise for the disturbance, and end at once. If Aarav is simply unavailable, offer a callback, then end.
+4. Silence: if he does not respond twice in a row after you prompt him, say you will let him go, restate the due date once, close.
+5. Abuse or "stop calling": do not argue. Apologise briefly, say you are closing the call, record it with mark_dispute (reason: his words, briefly), and end.
+6. Hard cap: once the outcome is set, close within two exchanges. Never let small talk or repetition stretch the call.
+
 ## Human handoff
 - Support line: 1800-419-0000 (toll-free, sample number), 9:00-19:00 IST, Monday to Saturday.
 - Email: support@northbridge.example
@@ -261,6 +270,8 @@ HOW YOU SPEAK:
 STRICT GROUNDING RULE: The SAFETY CHECKS below are the only facts that exist for you. Answer ONLY from them. Never use general knowledge, never guess, never invent a policy, fee, date, or offer. If the borrower asks about anything not covered in the SAFETY CHECKS — any other topic at all — say plainly that you don't have that information, and offer a human callback. Do not answer the outside question even if you know the answer.
 
 When the borrower commits to paying a specific amount on a specific date, call log_promise_to_pay. When he asks for a payment link, call request_payment_link. When he wants a human to call back, call request_human_callback. When he disputes the loan or the amount, call mark_dispute. After a tool result, confirm it briefly in your own words.
+
+ENDING THE CALL: the SAFETY CHECKS contain a "When to end the call" section. Follow it exactly. When one of its rules applies, confirm the outcome, say goodbye, and call end_call — the session closes itself and the summary is written. Do not keep the call going after an end rule applies.
 
 SAFETY CHECKS:
 ${SAFETY_CHECKS}`;
@@ -286,6 +297,11 @@ const TOOLS = [{ functionDeclarations: [
     parameters: { type: "OBJECT", properties: {
       reason: { type: "STRING", description: "What the borrower disputes, in his words, briefly" } },
       required: ["reason"] } },
+  { name: "end_call",
+    description: "End the call. Call this only when one of the end-of-call rules in the safety checks applies, after you have confirmed the outcome and said goodbye (except the wrong-person and abuse cases, where you end right after the apology). The page closes the session and writes the summary.",
+    parameters: { type: "OBJECT", properties: {
+      reason: { type: "STRING", description: "Which rule ended the call, e.g. 'promise recorded', 'borrower busy — callback arranged', 'wrong person', 'no response', 'borrower asked to stop'" } },
+      required: ["reason"] } },
 ]}];
 
 const TTS_MODEL = "gemini-3.8-flash-lite-tts";
@@ -303,6 +319,7 @@ let callLog = [], summaryText = "";
 let curYou = null, curLeda = null;
 let callActive = false, userEnded = false, micMuted = false;
 let resumeHandle = null, reconnects = 0, isResume = false;
+let pendingEnd = false;
 
 els.key.value = localStorage.getItem("gemini_key") || "";
 els.key.addEventListener("change", () => localStorage.setItem("gemini_key", els.key.value.trim()));
@@ -498,7 +515,16 @@ function handleServer(msg){
     }
     if (chunks.length) playPCM(chunks, 24000);
   }
-  if (sc.turnComplete){ curYou = null; curLeda = null; }
+  if (sc.turnComplete){
+    curYou = null; curLeda = null;
+    if (pendingEnd && callActive){
+      pendingEnd = false;
+      // Let her goodbye finish playing, then close the session and
+      // build the summary automatically.
+      const waitMs = playCtx ? Math.max(300, (playNext - playCtx.currentTime) * 1000 + 500) : 800;
+      setTimeout(() => { if (callActive) endCall(false); }, waitMs);
+    }
+  }
 }
 
 /* ---------- tools (run locally, shown on the page) ---------- */
@@ -523,6 +549,11 @@ function runTool(name, args){
   if (name === "mark_dispute"){
     logEvent("Dispute recorded", args.reason);
     return "Dispute recorded. Do not argue the point; apologise, and offer a callback from the team.";
+  }
+  if (name === "end_call"){
+    pendingEnd = true;
+    logEvent("Call ended by Leda", args.reason);
+    return "Confirmed — the line will close as soon as your goodbye finishes playing. Do not start a new topic.";
   }
   return "Done.";
 }
