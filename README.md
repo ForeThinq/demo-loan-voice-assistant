@@ -41,14 +41,13 @@ All data is sample data: fictional borrower, fictional lender.
 - Live conversation: **`gemini-4-live`** (default; alternatives in
   the page's dropdown: `gemini-3.1-flash-live-preview`,
   `gemini-3.8-live`, `gemini-2.5-flash-native-audio-latest`).
-- Voice: **Leda** (youthful) by default — one of Gemini's 30
-  prebuilt voices; the page offers five more (Aoede, Kore, Sulafat,
-  Achird, Charon).
-- Accent: **Indian English, `en-IN`**, set as speechConfig
-  languageCode in both the Live session and the TTS call (US and
-  British are selectable for comparison). Without a languageCode
-  the voice defaults to a US reference — the accent lives in this
-  setting, not in the voice name.
+- Voice: **Leda** (youthful), fixed — the voice and accent pickers
+  were removed on Akshay's word (2026-12-05); Leda is the only
+  voice the page ships with.
+- Accent: **Indian English, `en-IN`**, fixed as speechConfig
+  languageCode in both the Live session and the TTS call. Without
+  a languageCode the voice defaults to a US reference — the
+  accent lives in this setting, not in the voice name.
 - Summary narration: `gemini-3.8-flash-lite-tts` — the current
   Flash Lite TTS model on this key. (There is no
   "gemini-3.5-flash-lite-tts"; the Flash Lite TTS line is at 3.8.)

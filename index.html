@@ -127,19 +127,6 @@
         <option value="gemini-3.8-live">Gemini 3.8 Live</option>
         <option value="gemini-2.5-flash-native-audio-latest">Gemini 2.5 Flash Native Audio</option>
       </select>
-      <select id="voice">
-        <option value="Leda" selected>Leda — youthful (F)</option>
-        <option value="Aoede">Aoede — breezy (F)</option>
-        <option value="Kore">Kore — firm (F)</option>
-        <option value="Sulafat">Sulafat — warm (F)</option>
-        <option value="Achird">Achird — friendly (M)</option>
-        <option value="Charon">Charon — informative (M)</option>
-      </select>
-      <select id="accent">
-        <option value="en-IN" selected>Indian accent (en-IN)</option>
-        <option value="en-US">US accent (en-US)</option>
-        <option value="en-GB">British accent (en-GB)</option>
-      </select>
     </div>
 
     <div class="orbrow">
@@ -184,11 +171,11 @@
     </div>
 
     <p class="note">How it works: Gemini Live (default <b>Gemini 4 Live</b>) holds the conversation
-    in the chosen voice with the chosen accent — <b>Indian English (en-IN)</b> by default.
+    in one fixed voice — <b>Leda, with an Indian English accent (en-IN)</b>.
     Her whole world is the Safety Checks document — facts outside it don't exist
     for her. The summary button uses the standalone Flash Lite TTS model
     (<span id="ttsModelName">gemini-3.8-flash-lite-tts</span>, the current Flash Lite TTS on this key)
-    with the same voice and accent. Sessions resume automatically if the connection
+    with the same Leda voice and accent. Sessions resume automatically if the connection
     rotates mid-call. Demo only: sample borrower, sample lender, no real call is made.</p>
   </div>
 </div>
@@ -313,7 +300,10 @@ const TOOLS = [{ functionDeclarations: [
 
 const TTS_MODEL = "gemini-3.8-flash-lite-tts";
 const $ = id => document.getElementById(id);
-const els = { key: $("apiKey"), model: $("model"), voice: $("voice"), accent: $("accent"),
+// Fixed voice: Leda, Indian English accent. No picker — this is
+// the only voice the assistant ships with.
+const VOICE_NAME = "Leda", ACCENT = "en-IN";
+const els = { key: $("apiKey"), model: $("model"),
   start: $("startBtn"), mute: $("muteBtn"), end: $("endBtn"),
   tts: $("ttsBtn"), dl: $("dlBtn"), status: $("statusText"), sub: $("statusSub"),
   orb: $("orb"), transcript: $("transcript"), textIn: $("textIn"), send: $("sendBtn"),
@@ -420,8 +410,8 @@ async function startCall(resume){
     const setup = {
       model: "models/" + els.model.value,
       generationConfig: { responseModalities: ["AUDIO"],
-        speechConfig: { languageCode: els.accent.value,
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: els.voice.value } } } },
+        speechConfig: { languageCode: ACCENT,
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } } },
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       tools: TOOLS,
       inputAudioTranscription: {},
@@ -484,10 +474,10 @@ function handleServer(msg){
     els.orb.classList.add("live");
     els.end.disabled = false; els.mute.disabled = false;
     els.textIn.disabled = false; els.send.disabled = false;
-    setStatus("On call with " + els.voice.value, "Speak naturally — you can interrupt her. Or type below.");
+    setStatus("On call with Leda", "Speak naturally — you can interrupt her. Or type below.");
     if (!isResume){
       startMic();
-      logEvent("Call started", "Gemini Live · model: " + els.model.value + " · voice: " + els.voice.value + " · accent: " + els.accent.value);
+      logEvent("Call started", "Gemini Live · model: " + els.model.value + " · voice: Leda · accent: en-IN");
       sendJSON({ clientContent: { turns: [{ role: "user", parts: [{ text:
         "[The call just connected. Greet Aarav by name, remind him his EMI of Rs 12,450 for loan LN-2481 is due on Tuesday 8 December 2026 and that autopay is off, then ask how he would like to pay. Follow the safety checks.]" }] }],
         turnComplete: true } });
@@ -599,8 +589,8 @@ async function speakSummary(){
       body: JSON.stringify({
         contents: [{ parts: [{ text: "Read this call summary aloud, warmly and clearly:\n" + summaryText }] }],
         generationConfig: { responseModalities: ["AUDIO"],
-          speechConfig: { languageCode: els.accent.value,
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: els.voice.value } } } }
+          speechConfig: { languageCode: ACCENT,
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } } }
       })
     });
     const data = await resp.json();
@@ -631,7 +621,7 @@ els.mute.addEventListener("click", () => {
   micMuted = !micMuted;
   els.mute.textContent = micMuted ? "🔇 Unmute" : "🎙 Mute";
   if (micMuted) sendJSON({ realtimeInput: { audioStreamEnd: true } });
-  setStatus(micMuted ? "Microphone muted" : "On call with " + els.voice.value,
+  setStatus(micMuted ? "Microphone muted" : "On call with Leda",
             micMuted ? "Leda can't hear you. Type below, or unmute." : "Speak naturally — you can interrupt her. Or type below.");
 });
 els.end.addEventListener("click", () => endCall(false));
