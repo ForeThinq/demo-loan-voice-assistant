@@ -63,6 +63,13 @@ All data is sample data: fictional borrower, fictional lender.
   mid-call, so longer calls survive; context-window compression
   (sliding window) keeps long calls inside the context limit.
 - A mute button (sends audioStreamEnd, stops mic forwarding).
+- Persona fix (from live call logs): she never presents as an AI
+  or an assistant. A "How you come across" section in the Safety
+  Checks bans "I don't have that information", "a human will call
+  you", and assistant/AI self-references; closed lists (payment
+  methods etc.) get a plain human no with the list read back;
+  off-topic questions get a warm brush-off, not a callback offer.
+  Page branding no longer calls her an assistant either.
 - Call-end rules: a "When to end the call" section in the Safety
   Checks (done / he ends it / wrong person / two silences / abuse
   or stop-calling / hard cap), backed by an `end_call` tool — when
