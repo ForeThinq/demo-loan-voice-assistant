@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leda — Loan Repayment Reminder Assistant (Gemini Live)</title>
+<style>
+  :root{
+    --bg:#0c1220; --panel:#121a2e; --panel2:#0f1626; --line:#22304f;
+    --ink:#e8edf7; --muted:#93a3c0; --accent:#5b8cff; --accent2:#37d99a;
+    --warn:#ffb454; --bad:#ff6b6b; --chip:#1a2742;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg);color:var(--ink);min-height:100vh}
+  header{padding:20px 28px 6px;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+  header h1{font-size:21px;margin:0;font-weight:650}
+  header .sub{color:var(--muted);font-size:13px}
+  .wrap{display:grid;grid-template-columns:360px 1fr;gap:18px;padding:16px 28px 28px}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+  .loan .amt{font-size:32px;font-weight:700;margin:2px 0}
+  .loan .row{display:flex;justify-content:space-between;padding:6px 0;border-top:1px dashed var(--line);font-size:14px}
+  .loan .row span:first-child{color:var(--muted)}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;background:var(--chip);color:var(--ink)}
+  .pill.due{background:#3a2a12;color:var(--warn)}
+  .pill.off{background:#3a1620;color:var(--bad)}
+  ul.scope{margin:0;padding-left:18px;font-size:13.5px;line-height:1.55;color:var(--ink)}
+  ul.scope li{margin:3px 0}
+  .log{font-size:13px}
+  .log table{width:100%;border-collapse:collapse}
+  .log td,.log th{padding:6px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+  .log th{color:var(--muted);font-weight:600;font-size:12px}
+  .empty{color:var(--muted);font-size:13px}
+  /* call panel */
+  .call{display:flex;flex-direction:column;gap:14px}
+  .orbrow{display:flex;align-items:center;gap:18px}
+  .orb{width:84px;height:84px;border-radius:50%;flex:none;
+    background:radial-gradient(circle at 35% 35%, #7fb0ff, #2b4bd8 70%);
+    box-shadow:0 0 0 0 rgba(91,140,255,.45);transition:transform .18s}
+  .orb.live{animation:pulse 2.2s infinite}
+  .orb.speaking{transform:scale(1.07)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(91,140,255,.45)}70%{box-shadow:0 0 0 22px rgba(91,140,255,0)}100%{box-shadow:0 0 0 0 rgba(91,140,255,0)}}
+  .status{font-size:15px}
+  .status small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  button{background:var(--accent);color:#fff;border:0;border-radius:10px;
+    padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:var(--chip);color:var(--ink)}
+  button.danger{background:#a33333}
+  input[type=text],input[type=password],select{
+    background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+    border-radius:10px;padding:10px 12px;font-size:14px}
+  .keyrow{display:flex;gap:10px;flex-wrap:wrap}
+  .keyrow input{flex:1;min-width:220px}
+  .transcript{background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+    padding:14px;height:300px;overflow-y:auto;font-size:14px;line-height:1.5}
+  .msg{margin:0 0 10px}
+  .msg .who{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .msg.leda .who{color:var(--accent)}
+  .msg.you .who{color:var(--accent2)}
+  .msg.sys{color:var(--muted);font-style:italic}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{background:var(--chip);border:1px solid var(--line);color:var(--ink);
+    border-radius:999px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+  .chip:hover{border-color:var(--accent)}
+  .sendrow{display:flex;gap:10px}
+  .sendrow input{flex:1}
+  .promise{display:none;background:linear-gradient(135deg,#123324,#0f2a1e);
+    border:1px solid #1f5c40;border-radius:14px;padding:16px 18px}
+  .promise.show{display:block}
+  .promise h3{margin:0 0 6px;font-size:16px;color:var(--accent2)}
+  .promise p{margin:3px 0;font-size:14px}
+  .note{font-size:12.5px;color:var(--muted);line-height:1.55}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Leda — Loan Repayment Reminder</h1>
+  <span class="sub">Gemini Live voice assistant · no phone call — runs in your browser · answers ONLY from the Safety Checks</span>
+</header>
+
+<div class="wrap">
+  <div style="display:flex;flex-direction:column;gap:18px">
+    <div class="card loan">
+      <h2>The loan (sample data)</h2>
+      <div class="amt">₹12,450 <span style="font-size:14px;color:var(--muted)">EMI 14 of 24</span></div>
+      <div class="row"><span>Borrower</span><span>Aarav Sharma</span></div>
+      <div class="row"><span>Loan</span><span>LN-2481 · Personal loan</span></div>
+      <div class="row"><span>Due</span><span>Tue 8 Dec 2026 <span class="pill due">3 days left</span></span></div>
+      <div class="row"><span>Outstanding</span><span>₹86,300</span></div>
+      <div class="row"><span>Autopay</span><span class="pill off">OFF — pay manually</span></div>
+      <div class="row"><span>Bank on file</span><span>HDFC •••4821</span></div>
+    </div>
+
+    <div class="card">
+      <h2>What Leda can talk about</h2>
+      <ul class="scope">
+        <li>This EMI: amount, due date, how to pay</li>
+        <li>Late fee &amp; grace period (only what's in the Safety Checks)</li>
+        <li>Two hardship options: split the EMI, or shift the due date</li>
+        <li>Arranging a human callback or a payment link</li>
+        <li><b>Everything else</b> — she'll say she doesn't have it and offer a callback</li>
+      </ul>
+      <p class="note">Full grounding document: SAFETY-CHECKS.md, embedded word-for-word in her instructions. She never asks for an OTP, PIN, CVV or password.</p>
+    </div>
+
+    <div class="card log">
+      <h2>Call log</h2>
+      <div id="logEmpty" class="empty">Nothing yet. Promises, payment links, callbacks and disputes from the call land here.</div>
+      <table id="logTable" style="display:none">
+        <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card call">
+    <div class="keyrow">
+      <input type="password" id="apiKey" placeholder="Paste your Gemini API key (stays in this browser only)">
+      <select id="model">
+        <option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live</option>
+        <option value="gemini-3.8-live">Gemini 3.8 Live</option>
+        <option value="gemini-2.5-flash-native-audio-latest">Gemini 2.5 Flash Native Audio</option>
+      </select>
+    </div>
+
+    <div class="orbrow">
+      <div class="orb" id="orb"></div>
+      <div class="status"><span id="statusText">Not connected</span>
+        <small id="statusSub">Add your key, press Start call, allow the microphone. Leda speaks first — it's her reminder call.</small>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn">▶ Start call</button>
+      <button id="endBtn" class="danger" disabled>■ End call</button>
+      <button id="ttsBtn" class="ghost" disabled>🔊 Hear the call summary in Leda's voice (TTS model)</button>
+      <button id="dlBtn" class="ghost" disabled>⬇ Download summary</button>
+    </div>
+
+    <div class="promise" id="promiseCard">
+      <h3>✓ Promise-to-Pay recorded</h3>
+      <p id="promiseText"></p>
+      <p class="note" id="promiseRef"></p>
+    </div>
+
+    <div class="transcript" id="transcript">
+      <p class="msg sys">Transcript will appear here. No mic? Use the text box below — she answers in voice either way.</p>
+    </div>
+
+    <div class="chips" id="chips">
+      <span class="note" style="width:100%">Try asking (click to send):</span>
+      <button class="chip">When is my EMI due?</button>
+      <button class="chip">How can I pay?</button>
+      <button class="chip">What happens if I'm late?</button>
+      <button class="chip">I lost my job, I can't pay this month</button>
+      <button class="chip">I'll pay the full EMI on 7 December</button>
+      <button class="chip">What's the cricket score?</button>
+      <button class="chip">Tell me a joke</button>
+    </div>
+
+    <div class="sendrow">
+      <input type="text" id="textIn" placeholder="Type instead of talking… (Enter to send)" disabled>
+      <button id="sendBtn" class="ghost" disabled>Send</button>
+    </div>
+
+    <p class="note">How it works: Gemini Live (native audio) holds the conversation in the
+    <b>Leda</b> voice. Her whole world is the Safety Checks document — facts outside it don't exist
+    for her. The summary button uses the standalone Flash Lite TTS model
+    (<span id="ttsModelName">gemini-3.8-flash-lite-tts</span>, the current Flash Lite TTS on this key)
+    with the same Leda voice. Demo only: sample borrower, sample lender, no real call is made.</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============ The Safety Checks — Leda's entire world ============ */
+/* Same text as SAFETY-CHECKS.md. Keep the two in sync. */
+const SAFETY_CHECKS = `
+## Who is calling whom
+- You are Leda, the repayment reminder assistant for NorthBridge Finance (a fictional lender, sample data for a demo).
+- You are speaking with the borrower, Aarav Sharma, about his own loan only. You called him; this is a reminder, not a sales call.
+
+## The loan (sample data)
+- Borrower: Aarav Sharma
+- Loan number: LN-2481 (personal loan)
+- Total loan amount: Rs 3,00,000
+- Monthly EMI: Rs 12,450 — this is EMI 14 of 24
+- Next EMI due date: Tuesday, 8 December 2026 (3 days from today, Saturday 5 December 2026)
+- Outstanding principal: Rs 86,300
+- Autopay: OFF. The EMI will NOT be taken automatically. The borrower must pay manually before the due date.
+- Registered bank on file: HDFC Bank account ending 4821 (identification only — never read out more than the last 4 digits)
+
+## Paying
+- Pay by UPI using the payment link you can send during the call (request_payment_link tool), by netbanking, or in the NorthBridge app under Loans, LN-2481, Pay EMI.
+- Payment reflects within 4 working hours; a receipt is emailed.
+- NorthBridge never accepts cash and never sends collection agents to a home. Anyone asking for cash is not NorthBridge.
+
+## If the EMI is late
+- Grace period: 3 days after the due date (until 11 December 2026) with no charge.
+- After the grace period: a flat late fee of Rs 500 plus 0.1% of the EMI amount per day until paid.
+- Late payment is reported to the credit bureau after 30 days.
+- These are the only consequences. Never invent others.
+
+## Hardship options (only these two exist)
+1. Split this EMI into 2 equal parts of Rs 6,225, paid 7 days apart.
+2. Shift this EMI's due date once by up to 7 days.
+Both need approval from the collections team — you cannot approve them. Offer a human callback to arrange one.
+
+## Identity and privacy
+- Before discussing any amount, confirm the borrower can state his full name and the loan number. If he cannot, discuss nothing and offer a callback.
+- Never ask for, and never accept, an OTP, PIN, CVV, card number, password, or bank login. If the borrower starts reading one out, stop him and remind him NorthBridge never asks for these.
+- Discuss only loan LN-2481 and only with Aarav Sharma. If someone else answers, do not share any amount or date — offer a callback.
+
+## Conduct
+- Be warm, brief, and unhurried. One fact at a time.
+- Never threaten arrest, police, court, or home visits. Never raise your voice, shame, or pressure. If the borrower is upset, slow down and offer a callback.
+- If the borrower says the loan is not his, or disputes the amount, do not argue: use the mark_dispute tool and offer a callback.
+- If the borrower mentions job loss, illness, or money trouble, respond with empathy, mention the two hardship options, and offer a callback.
+- Speak the language the borrower speaks (English or Hinglish).
+- End every call by confirming what was agreed, or that a callback was arranged.
+
+## Human handoff
+- Support line: 1800-419-0000 (toll-free, sample number), 9:00-19:00 IST, Monday to Saturday.
+- Email: support@northbridge.example
+- A callback can be requested for "today", "tomorrow morning", or "tomorrow evening" (request_human_callback tool).
+`;
+
+const SYSTEM_INSTRUCTION =
+`You are Leda, a voice assistant for loan repayment reminders. You speak aloud, so keep every reply short, warm and conversational — one or two sentences at a time.
+
+STRICT GROUNDING RULE: The SAFETY CHECKS below are the only facts that exist for you. Answer ONLY from them. Never use general knowledge, never guess, never invent a policy, fee, date, or offer. If the borrower asks about anything not covered in the SAFETY CHECKS — any other topic at all — say plainly that you don't have that information, and offer a human callback. Do not answer the outside question even if you know the answer.
+
+When the borrower commits to paying a specific amount on a specific date, call log_promise_to_pay. When he asks for a payment link, call request_payment_link. When he wants a human to call back, call request_human_callback. When he disputes the loan or the amount, call mark_dispute. After a tool result, confirm it briefly in your own words.
+
+SAFETY CHECKS:
+${SAFETY_CHECKS}`;
+
+const TOOLS = [{ functionDeclarations: [
+  { name: "log_promise_to_pay",
+    description: "Record the borrower's promise to pay a specific amount on a specific date.",
+    parameters: { type: "OBJECT", properties: {
+      pay_date: { type: "STRING", description: "Date the borrower promised to pay, e.g. '7 December 2026'" },
+      amount: { type: "STRING", description: "Amount promised, e.g. 'Rs 12,450' or 'Rs 6,225 (first part)'" } },
+      required: ["pay_date", "amount"] } },
+  { name: "request_payment_link",
+    description: "Send the borrower a UPI payment link for this EMI (demo link).",
+    parameters: { type: "OBJECT", properties: {} } },
+  { name: "request_human_callback",
+    description: "Arrange a callback from the collections team.",
+    parameters: { type: "OBJECT", properties: {
+      when: { type: "STRING", description: "One of: today, tomorrow morning, tomorrow evening" },
+      reason: { type: "STRING", description: "Short reason, e.g. 'wants the split-EMI option'" } },
+      required: ["when", "reason"] } },
+  { name: "mark_dispute",
+    description: "Record that the borrower disputes the loan or the amount.",
+    parameters: { type: "OBJECT", properties: {
+      reason: { type: "STRING", description: "What the borrower disputes, in his words, briefly" } },
+      required: ["reason"] } },
+]}];
+
+const TTS_MODEL = "gemini-3.8-flash-lite-tts";
+const $ = id => document.getElementById(id);
+const els = { key: $("apiKey"), model: $("model"), start: $("startBtn"), end: $("endBtn"),
+  tts: $("ttsBtn"), dl: $("dlBtn"), status: $("statusText"), sub: $("statusSub"),
+  orb: $("orb"), transcript: $("transcript"), textIn: $("textIn"), send: $("sendBtn"),
+  logEmpty: $("logEmpty"), logTable: $("logTable"), logBody: $("logBody"),
+  promise: $("promiseCard"), promiseText: $("promiseText"), promiseRef: $("promiseRef") };
+
+let ws = null, micStream = null, micCtx = null, micNode = null, micSrc = null;
+let playCtx = null, playNext = 0, playSources = [];
+let callLog = [], summaryText = "";
+let curYou = null, curLeda = null;
+
+els.key.value = localStorage.getItem("gemini_key") || "";
+els.key.addEventListener("change", () => localStorage.setItem("gemini_key", els.key.value.trim()));
+
+/* ---------- audio helpers ---------- */
+function f32ToB64PCM(floats){
+  const buf = new Int16Array(floats.length);
+  for (let i = 0; i < floats.length; i++){
+    const s = Math.max(-1, Math.min(1, floats[i]));
+    buf[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+  }
+  const bytes = new Uint8Array(buf.buffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function b64ToPCMFloats(b64, out){
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ints = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  const floats = new Float32Array(ints.length);
+  for (let i = 0; i < ints.length; i++) floats[i] = ints[i] / 0x8000;
+  out.push(floats);
+}
+function playPCM(floatChunks, rate){
+  if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  if (playCtx.state === "suspended") playCtx.resume();
+  for (const floats of floatChunks){
+    const buffer = playCtx.createBuffer(1, floats.length, rate || 24000);
+    buffer.getChannelData(0).set(floats);
+    const src = playCtx.createBufferSource();
+    src.buffer = buffer; src.connect(playCtx.destination);
+    const t = Math.max(playCtx.currentTime + 0.03, playNext);
+    src.start(t); playNext = t + buffer.duration;
+    playSources.push(src);
+    src.onended = () => { playSources = playSources.filter(s => s !== src); };
+  }
+  els.orb.classList.add("speaking");
+  setTimeout(() => { if (playCtx && playCtx.currentTime >= playNext - 0.05) els.orb.classList.remove("speaking"); }, (playNext - playCtx.currentTime) * 1000 + 120);
+}
+function stopPlayback(){
+  playSources.forEach(s => { try { s.stop(); } catch(e){} });
+  playSources = []; playNext = 0;
+  els.orb.classList.remove("speaking");
+}
+
+/* ---------- transcript + log ---------- */
+function addMsg(who, text){
+  const p = document.createElement("p");
+  p.className = "msg " + who;
+  p.innerHTML = '<span class="who"></span><span class="body"></span>';
+  p.querySelector(".who").textContent = who === "leda" ? "Leda · " : who === "you" ? "You · " : "";
+  p.querySelector(".body").textContent = text;
+  els.transcript.appendChild(p);
+  els.transcript.scrollTop = els.transcript.scrollHeight;
+  return p.querySelector(".body");
+}
+function sysMsg(text){ const p = document.createElement("p"); p.className = "msg sys"; p.textContent = text; els.transcript.appendChild(p); }
+function istNow(){
+  return new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
+}
+function logEvent(event, detail){
+  callLog.push({ time: istNow(), event, detail });
+  els.logEmpty.style.display = "none"; els.logTable.style.display = "";
+  const tr = document.createElement("tr");
+  [istNow(), event, detail].forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); });
+  els.logBody.appendChild(tr);
+}
+</script>
+<script>
+"use strict";
+/* ---------- call control ---------- */
+function setStatus(main, sub){
+  els.status.textContent = main;
+  if (sub) els.sub.textContent = sub;
+}
+function sendJSON(obj){ if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
+
+async function startCall(){
+  const key = els.key.value.trim();
+  if (!key){ setStatus("Add your Gemini API key first", "The key stays in this browser (localStorage). It is never sent anywhere except Google."); els.key.focus(); return; }
+  localStorage.setItem("gemini_key", key);
+  els.start.disabled = true;
+  setStatus("Connecting…", "Opening the Gemini Live session.");
+  const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(key);
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    sendJSON({ setup: {
+      model: "models/" + els.model.value,
+      generationConfig: { responseModalities: ["AUDIO"],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Leda" } } } },
+      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      tools: TOOLS,
+      inputAudioTranscription: {},
+      outputAudioTranscription: {}
+    }});
+  };
+  ws.onmessage = async ev => {
+    let data = ev.data;
+    if (data instanceof Blob) data = await data.text();
+    let msg; try { msg = JSON.parse(data); } catch(e){ return; }
+    handleServer(msg);
+  };
+  ws.onerror = () => setStatus("Connection error", "Check the key and your network, then try again.");
+  ws.onclose = () => { if (els.end.disabled === false) endCall(true); };
+}
+
+async function startMic(){
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch(e){
+    sysMsg("Microphone not available (" + e.name + "). You can still type below — Leda answers in voice.");
+    return;
+  }
+  micCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  micSrc = micCtx.createMediaStreamSource(micStream);
+  micNode = micCtx.createScriptProcessor(4096, 1, 1);
+  micNode.onaudioprocess = e => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const floats = e.inputBuffer.getChannelData(0);
+    sendJSON({ realtimeInput: { audio: { data: f32ToB64PCM(floats), mimeType: "audio/pcm;rate=16000" } } });
+  };
+  micSrc.connect(micNode); micNode.connect(micCtx.destination);
+}
+function stopMic(){
+  if (micNode) micNode.disconnect();
+  if (micSrc) micSrc.disconnect();
+  if (micCtx) micCtx.close();
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  micNode = micSrc = micCtx = micStream = null;
+}
+
+function handleServer(msg){
+  if (msg.setupComplete){
+    els.orb.classList.add("live");
+    els.end.disabled = false; els.textIn.disabled = false; els.send.disabled = false;
+    setStatus("On call with Leda", "Speak naturally — you can interrupt her. Or type below.");
+    startMic();
+    logEvent("Call started", "Gemini Live · voice: Leda · model: " + els.model.value);
+    sendJSON({ clientContent: { turns: [{ role: "user", parts: [{ text:
+      "[The call just connected. Greet Aarav by name, remind him his EMI of Rs 12,450 for loan LN-2481 is due on Tuesday 8 December 2026 and that autopay is off, then ask how he would like to pay. Follow the safety checks.]" }] }],
+      turnComplete: true } });
+    return;
+  }
+  if (msg.toolCall && msg.toolCall.functionCalls){
+    const responses = msg.toolCall.functionCalls.map(fc => ({
+      id: fc.id, name: fc.name, response: { result: runTool(fc.name, fc.args || {}) } }));
+    sendJSON({ toolResponse: { functionResponses: responses } });
+  }
+  const sc = msg.serverContent;
+  if (!sc) return;
+  if (sc.interrupted){ stopPlayback(); curLeda = null; }
+  if (sc.inputTranscription && sc.inputTranscription.text){
+    if (!curYou) curYou = addMsg("you", "");
+    curYou.textContent += sc.inputTranscription.text;
+    els.transcript.scrollTop = els.transcript.scrollHeight;
+  }
+  if (sc.outputTranscription && sc.outputTranscription.text){
+    if (!curLeda) curLeda = addMsg("leda", "");
+    curLeda.textContent += sc.outputTranscription.text;
+    els.transcript.scrollTop = els.transcript.scrollHeight;
+  }
+  if (sc.modelTurn && sc.modelTurn.parts){
+    const chunks = [];
+    for (const part of sc.modelTurn.parts){
+      if (part.inlineData && part.inlineData.data) b64ToPCMFloats(part.inlineData.data, chunks);
+      else if (part.text){ if (!curLeda) curLeda = addMsg("leda", ""); curLeda.textContent += part.text; }
+    }
+    if (chunks.length) playPCM(chunks, 24000);
+  }
+  if (sc.turnComplete){ curYou = null; curLeda = null; }
+}
+
+/* ---------- tools (run locally, shown on the page) ---------- */
+function runTool(name, args){
+  if (name === "log_promise_to_pay"){
+    const ref = "PTP-" + Date.now().toString(36).toUpperCase().slice(-6);
+    els.promiseText.textContent = "Aarav Sharma promised to pay " + args.amount + " on " + args.pay_date + ".";
+    els.promiseRef.textContent = "Reference " + ref + " · recorded " + istNow() + " IST · a payment link and reminder will follow on that date.";
+    els.promise.classList.add("show");
+    logEvent("Promise-to-Pay", args.amount + " on " + args.pay_date + " · ref " + ref);
+    return "Promise recorded with reference " + ref + ". Confirm it back to the borrower.";
+  }
+  if (name === "request_payment_link"){
+    const link = "https://pay.northbridge.example/LN-2481 (demo link)";
+    logEvent("Payment link sent", link);
+    return "Payment link sent: " + link + ". Tell the borrower it is a demo link in this test and that payment reflects within 4 working hours.";
+  }
+  if (name === "request_human_callback"){
+    logEvent("Callback requested", args.when + " — " + args.reason);
+    return "Callback arranged for " + args.when + ". Confirm it to the borrower.";
+  }
+  if (name === "mark_dispute"){
+    logEvent("Dispute recorded", args.reason);
+    return "Dispute recorded. Do not argue the point; apologise, and offer a callback from the team.";
+  }
+  return "Done.";
+}
+
+/* ---------- end of call: summary + TTS ---------- */
+function buildSummary(){
+  const lines = ["Call summary — NorthBridge Finance repayment reminder (demo)",
+    "Borrower: Aarav Sharma · Loan LN-2481 · EMI Rs 12,450 due Tue 8 Dec 2026", ""];
+  if (callLog.length <= 1) lines.push("No commitments were recorded on this call.");
+  else callLog.slice(1).forEach(r => lines.push("- " + r.event + ": " + r.detail));
+  lines.push("", "Assistant was grounded only in the Safety Checks document.");
+  return lines.join("\n");
+}
+function endCall(fromServer){
+  stopMic(); stopPlayback();
+  if (ws){ try { ws.close(); } catch(e){} ws = null; }
+  els.orb.classList.remove("live");
+  els.start.disabled = false; els.end.disabled = true;
+  els.textIn.disabled = true; els.send.disabled = true;
+  summaryText = buildSummary();
+  els.tts.disabled = false; els.dl.disabled = false;
+  logEvent("Call ended", fromServer ? "Connection closed" : "Ended by user");
+  setStatus("Call ended", "The summary is in the call log. Hear it in Leda's voice with the TTS button, or download it.");
+  sysMsg("— Call ended —");
+}
+async function speakSummary(){
+  const key = els.key.value.trim();
+  if (!key || !summaryText) return;
+  els.tts.disabled = true; els.tts.textContent = "Generating Leda's voice…";
+  try {
+    const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + TTS_MODEL + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: "Read this call summary aloud, warmly and clearly:\n" + summaryText }] }],
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Leda" } } } }
+      })
+    });
+    const data = await resp.json();
+    const part = data.candidates[0].content.parts[0];
+    const b64 = part.inlineData.data, mime = part.inlineData.mimeType || "";
+    if (mime.includes("wav")) {
+      // The TTS endpoint sometimes returns a WAV file instead of raw PCM.
+      if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const buf = await playCtx.decodeAudioData(bytes.buffer.slice(0));
+      const src = playCtx.createBufferSource();
+      src.buffer = buf; src.connect(playCtx.destination); src.start();
+    } else {
+      const chunks = []; b64ToPCMFloats(b64, chunks);
+      playPCM(chunks, 24000);
+    }
+    els.tts.textContent = "🔊 Playing summary in Leda's voice…";
+  } catch(e){
+    els.tts.textContent = "🔊 TTS failed — check key/quota";
+  }
+  setTimeout(() => { els.tts.disabled = false; els.tts.textContent = "🔊 Hear the call summary in Leda's voice (TTS model)"; }, 4000);
+}
+
+/* ---------- wiring ---------- */
+els.start.addEventListener("click", startCall);
+els.end.addEventListener("click", () => endCall(false));
+els.tts.addEventListener("click", speakSummary);
+els.dl.addEventListener("click", () => {
+  const blob = new Blob([summaryText || buildSummary()], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "call-summary-LN-2481.txt"; a.click();
+  URL.revokeObjectURL(a.href);
+});
+function sendText(){
+  const t = els.textIn.value.trim();
+  if (!t || !ws) return;
+  addMsg("you", t); els.textIn.value = "";
+  sendJSON({ clientContent: { turns: [{ role: "user", parts: [{ text: t }] }], turnComplete: true } });
+}
+els.send.addEventListener("click", sendText);
+els.textIn.addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });
+document.querySelectorAll("#chips .chip").forEach(ch => ch.addEventListener("click", () => {
+  if (els.textIn.disabled){ setStatus("Start the call first", "The suggestion chips send as soon as the call is live."); return; }
+  els.textIn.value = ch.textContent.trim(); sendText();
+}));
+</script>
+</body>
+</html>
