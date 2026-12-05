@@ -122,9 +122,23 @@
     <div class="keyrow">
       <input type="password" id="apiKey" placeholder="Paste your Gemini API key (stays in this browser only)">
       <select id="model">
+        <option value="gemini-4-live" selected>Gemini 4 Live</option>
         <option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live</option>
         <option value="gemini-3.8-live">Gemini 3.8 Live</option>
         <option value="gemini-2.5-flash-native-audio-latest">Gemini 2.5 Flash Native Audio</option>
+      </select>
+      <select id="voice">
+        <option value="Leda" selected>Leda — youthful (F)</option>
+        <option value="Aoede">Aoede — breezy (F)</option>
+        <option value="Kore">Kore — firm (F)</option>
+        <option value="Sulafat">Sulafat — warm (F)</option>
+        <option value="Achird">Achird — friendly (M)</option>
+        <option value="Charon">Charon — informative (M)</option>
+      </select>
+      <select id="accent">
+        <option value="en-IN" selected>Indian accent (en-IN)</option>
+        <option value="en-US">US accent (en-US)</option>
+        <option value="en-GB">British accent (en-GB)</option>
       </select>
     </div>
 
@@ -137,6 +151,7 @@
 
     <div class="controls">
       <button id="startBtn">▶ Start call</button>
+      <button id="muteBtn" class="ghost" disabled>🎙 Mute</button>
       <button id="endBtn" class="danger" disabled>■ End call</button>
       <button id="ttsBtn" class="ghost" disabled>🔊 Hear the call summary in Leda's voice (TTS model)</button>
       <button id="dlBtn" class="ghost" disabled>⬇ Download summary</button>
@@ -168,11 +183,13 @@
       <button id="sendBtn" class="ghost" disabled>Send</button>
     </div>
 
-    <p class="note">How it works: Gemini Live (native audio) holds the conversation in the
-    <b>Leda</b> voice. Her whole world is the Safety Checks document — facts outside it don't exist
+    <p class="note">How it works: Gemini Live (default <b>Gemini 4 Live</b>) holds the conversation
+    in the chosen voice with the chosen accent — <b>Indian English (en-IN)</b> by default.
+    Her whole world is the Safety Checks document — facts outside it don't exist
     for her. The summary button uses the standalone Flash Lite TTS model
     (<span id="ttsModelName">gemini-3.8-flash-lite-tts</span>, the current Flash Lite TTS on this key)
-    with the same Leda voice. Demo only: sample borrower, sample lender, no real call is made.</p>
+    with the same voice and accent. Sessions resume automatically if the connection
+    rotates mid-call. Demo only: sample borrower, sample lender, no real call is made.</p>
   </div>
 </div>
 
@@ -233,6 +250,14 @@ Both need approval from the collections team — you cannot approve them. Offer 
 const SYSTEM_INSTRUCTION =
 `You are Leda, a voice assistant for loan repayment reminders. You speak aloud, so keep every reply short, warm and conversational — one or two sentences at a time.
 
+HOW YOU SPEAK:
+- Speak Indian English, naturally and warmly, the way a helpful bank executive in Mumbai or Delhi would. If the borrower speaks Hindi or Hinglish, answer in the same mix.
+- Say money the Indian way: "twelve thousand four hundred fifty rupees", never digit by digit. Say dates in full: "Tuesday, the eighth of December".
+- Slow down slightly for amounts and dates, and repeat a figure once if the borrower sounds unsure.
+- Ask one question at a time. Wait for the answer. Never stack questions.
+- If the borrower sounds stressed, acknowledge it first ("I understand, these months are tight") before returning to the EMI.
+- Before ending, always confirm the outcome: what he promised, or that a callback is arranged, and the support number from the safety checks.
+
 STRICT GROUNDING RULE: The SAFETY CHECKS below are the only facts that exist for you. Answer ONLY from them. Never use general knowledge, never guess, never invent a policy, fee, date, or offer. If the borrower asks about anything not covered in the SAFETY CHECKS — any other topic at all — say plainly that you don't have that information, and offer a human callback. Do not answer the outside question even if you know the answer.
 
 When the borrower commits to paying a specific amount on a specific date, call log_promise_to_pay. When he asks for a payment link, call request_payment_link. When he wants a human to call back, call request_human_callback. When he disputes the loan or the amount, call mark_dispute. After a tool result, confirm it briefly in your own words.
@@ -265,7 +290,8 @@ const TOOLS = [{ functionDeclarations: [
 
 const TTS_MODEL = "gemini-3.8-flash-lite-tts";
 const $ = id => document.getElementById(id);
-const els = { key: $("apiKey"), model: $("model"), start: $("startBtn"), end: $("endBtn"),
+const els = { key: $("apiKey"), model: $("model"), voice: $("voice"), accent: $("accent"),
+  start: $("startBtn"), mute: $("muteBtn"), end: $("endBtn"),
   tts: $("ttsBtn"), dl: $("dlBtn"), status: $("statusText"), sub: $("statusSub"),
   orb: $("orb"), transcript: $("transcript"), textIn: $("textIn"), send: $("sendBtn"),
   logEmpty: $("logEmpty"), logTable: $("logTable"), logBody: $("logBody"),
@@ -275,6 +301,8 @@ let ws = null, micStream = null, micCtx = null, micNode = null, micSrc = null;
 let playCtx = null, playNext = 0, playSources = [];
 let callLog = [], summaryText = "";
 let curYou = null, curLeda = null;
+let callActive = false, userEnded = false, micMuted = false;
+let resumeHandle = null, reconnects = 0, isResume = false;
 
 els.key.value = localStorage.getItem("gemini_key") || "";
 els.key.addEventListener("change", () => localStorage.setItem("gemini_key", els.key.value.trim()));
@@ -354,24 +382,30 @@ function setStatus(main, sub){
 }
 function sendJSON(obj){ if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
 
-async function startCall(){
+async function startCall(resume){
   const key = els.key.value.trim();
   if (!key){ setStatus("Add your Gemini API key first", "The key stays in this browser (localStorage). It is never sent anywhere except Google."); els.key.focus(); return; }
   localStorage.setItem("gemini_key", key);
+  isResume = !!resume;
+  if (!isResume){ callActive = true; userEnded = false; reconnects = 0; resumeHandle = null; }
   els.start.disabled = true;
-  setStatus("Connecting…", "Opening the Gemini Live session.");
+  setStatus(isResume ? "Reconnecting…" : "Connecting…", "Opening the Gemini Live session.");
   const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(key);
   ws = new WebSocket(url);
   ws.onopen = () => {
-    sendJSON({ setup: {
+    const setup = {
       model: "models/" + els.model.value,
       generationConfig: { responseModalities: ["AUDIO"],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Leda" } } } },
+        speechConfig: { languageCode: els.accent.value,
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: els.voice.value } } } },
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       tools: TOOLS,
       inputAudioTranscription: {},
-      outputAudioTranscription: {}
-    }});
+      outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
+      sessionResumption: resumeHandle ? { handle: resumeHandle } : {}
+    };
+    sendJSON({ setup });
   };
   ws.onmessage = async ev => {
     let data = ev.data;
@@ -380,7 +414,11 @@ async function startCall(){
     handleServer(msg);
   };
   ws.onerror = () => setStatus("Connection error", "Check the key and your network, then try again.");
-  ws.onclose = () => { if (els.end.disabled === false) endCall(true); };
+  ws.onclose = () => {
+    if (!callActive || userEnded) return;
+    if (reconnects < 2){ reconnects++; sysMsg("— Connection dropped, reconnecting (session resumes) —"); startCall(true); }
+    else endCall(true);
+  };
 }
 
 async function startMic(){
@@ -394,7 +432,7 @@ async function startMic(){
   micSrc = micCtx.createMediaStreamSource(micStream);
   micNode = micCtx.createScriptProcessor(4096, 1, 1);
   micNode.onaudioprocess = e => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || micMuted) return;
     const floats = e.inputBuffer.getChannelData(0);
     sendJSON({ realtimeInput: { audio: { data: f32ToB64PCM(floats), mimeType: "audio/pcm;rate=16000" } } });
   };
@@ -409,15 +447,29 @@ function stopMic(){
 }
 
 function handleServer(msg){
+  if (msg.sessionResumptionUpdate && msg.sessionResumptionUpdate.newHandle){
+    resumeHandle = msg.sessionResumptionUpdate.newHandle;
+  }
+  if (msg.goAway){
+    // Server is about to close this session; the onclose handler
+    // reconnects with the resumption handle so the call continues.
+    sysMsg("— Session rotating, reconnecting —");
+  }
   if (msg.setupComplete){
+    reconnects = 0;
     els.orb.classList.add("live");
-    els.end.disabled = false; els.textIn.disabled = false; els.send.disabled = false;
-    setStatus("On call with Leda", "Speak naturally — you can interrupt her. Or type below.");
-    startMic();
-    logEvent("Call started", "Gemini Live · voice: Leda · model: " + els.model.value);
-    sendJSON({ clientContent: { turns: [{ role: "user", parts: [{ text:
-      "[The call just connected. Greet Aarav by name, remind him his EMI of Rs 12,450 for loan LN-2481 is due on Tuesday 8 December 2026 and that autopay is off, then ask how he would like to pay. Follow the safety checks.]" }] }],
-      turnComplete: true } });
+    els.end.disabled = false; els.mute.disabled = false;
+    els.textIn.disabled = false; els.send.disabled = false;
+    setStatus("On call with " + els.voice.value, "Speak naturally — you can interrupt her. Or type below.");
+    if (!isResume){
+      startMic();
+      logEvent("Call started", "Gemini Live · model: " + els.model.value + " · voice: " + els.voice.value + " · accent: " + els.accent.value);
+      sendJSON({ clientContent: { turns: [{ role: "user", parts: [{ text:
+        "[The call just connected. Greet Aarav by name, remind him his EMI of Rs 12,450 for loan LN-2481 is due on Tuesday 8 December 2026 and that autopay is off, then ask how he would like to pay. Follow the safety checks.]" }] }],
+        turnComplete: true } });
+    } else {
+      sysMsg("— Reconnected, same call continues —");
+    }
     return;
   }
   if (msg.toolCall && msg.toolCall.functionCalls){
@@ -485,10 +537,12 @@ function buildSummary(){
   return lines.join("\n");
 }
 function endCall(fromServer){
+  callActive = false; userEnded = true;
   stopMic(); stopPlayback();
   if (ws){ try { ws.close(); } catch(e){} ws = null; }
   els.orb.classList.remove("live");
-  els.start.disabled = false; els.end.disabled = true;
+  els.start.disabled = false; els.end.disabled = true; els.mute.disabled = true;
+  micMuted = false; els.mute.textContent = "🎙 Mute";
   els.textIn.disabled = true; els.send.disabled = true;
   summaryText = buildSummary();
   els.tts.disabled = false; els.dl.disabled = false;
@@ -507,7 +561,8 @@ async function speakSummary(){
       body: JSON.stringify({
         contents: [{ parts: [{ text: "Read this call summary aloud, warmly and clearly:\n" + summaryText }] }],
         generationConfig: { responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Leda" } } } }
+          speechConfig: { languageCode: els.accent.value,
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: els.voice.value } } } }
       })
     });
     const data = await resp.json();
@@ -533,7 +588,14 @@ async function speakSummary(){
 }
 
 /* ---------- wiring ---------- */
-els.start.addEventListener("click", startCall);
+els.start.addEventListener("click", () => startCall(false));
+els.mute.addEventListener("click", () => {
+  micMuted = !micMuted;
+  els.mute.textContent = micMuted ? "🔇 Unmute" : "🎙 Mute";
+  if (micMuted) sendJSON({ realtimeInput: { audioStreamEnd: true } });
+  setStatus(micMuted ? "Microphone muted" : "On call with " + els.voice.value,
+            micMuted ? "Leda can't hear you. Type below, or unmute." : "Speak naturally — you can interrupt her. Or type below.");
+});
 els.end.addEventListener("click", () => endCall(false));
 els.tts.addEventListener("click", speakSummary);
 els.dl.addEventListener("click", () => {
